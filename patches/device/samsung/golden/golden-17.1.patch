@@ -1,0 +1,367 @@
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index d30f68d..a13f1da 100755
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -129,7 +129,7 @@ BOARD_USES_LEGACY_ALSA_AUDIO := true
+ BOARD_HAVE_PRE_KITKAT_AUDIO_BLOB := true
+ BOARD_HAVE_PRE_KITKAT_AUDIO_POLICY_BLOB := true
+ AUDIO_FEATURE_DISABLED_DS1_DOLBY_DDP := true
+-USE_LEGACY_AUDIO_POLICY := 1
++#USE_LEGACY_AUDIO_POLICY := 1
+ BOARD_USES_LEGACY_MMAP := true
+ 
+ # Vold
+@@ -218,8 +218,8 @@ TARGET_LD_SHIM_LIBS := \
+     /system/lib/hw/camera.vendor.montblanc.so|/system/lib/libjhead.so \
+     /system/lib/libsec-ril.so|/system/lib/libcamera_shim.so
+ 
+-# GOLDEN_PIE_AUDIO
+-USE_XML_AUDIO_POLICY_CONF := 0
++# GOLDEN_Q_AUDIO: Android 10 requires XML audio policy
++USE_XML_AUDIO_POLICY_CONF := 1
+ 
+ # GOLDEN_R: 3.0 kernel needs GCC
+ TARGET_KERNEL_CLANG_COMPILE := false
+@@ -244,3 +244,9 @@ TARGET_KERNEL_CROSS_COMPILE_PREFIX := arm-linux-androideabi-
+ 
+ # GOLDEN_R: mount points needed in the root folder
+ BOARD_ROOT_EXTRA_FOLDERS := efs modemfs
++
++# GOLDEN_Q: 3.0 kernel needs flattened APEX (no loop-mounted APEX)
++TARGET_FLATTEN_APEX := true
++
++# GOLDEN_Q: explicitly include device system.prop (go_defaults.mk sets TARGET_SYSTEM_PROP)
++TARGET_SYSTEM_PROP += device/samsung/golden/system.prop
+diff --git a/composer-impl/Android.bp b/composer-impl/Android.bp
+deleted file mode 100644
+index e2999c0..0000000
+--- a/composer-impl/Android.bp
++++ /dev/null
+@@ -1,25 +0,0 @@
+-cc_library_shared {
+-    name: "android.hardware.graphics.composer@2.1-impl-golden",
+-    defaults: ["hidl_defaults"],
+-    vendor: true,
+-    relative_install_path: "hw",
+-    srcs: ["passthrough.cpp"],
+-    header_libs: [
+-        "android.hardware.graphics.composer@2.1-passthrough",
+-    ],
+-    shared_libs: [
+-        "android.hardware.graphics.composer@2.1",
+-        "android.hardware.graphics.composer@2.1-resources",
+-        "libbase",
+-        "libbinder",
+-        "libcutils",
+-        "libfmq",
+-        "libhardware",
+-        "libhidlbase",
+-        "libhwc2on1adapter",
+-        "libhwc2onfbadapter",
+-        "liblog",
+-        "libsync",
+-        "libutils",
+-    ],
+-}
+diff --git a/composer-impl/passthrough.cpp b/composer-impl/passthrough.cpp
+deleted file mode 100644
+index 2ffc628..0000000
+--- a/composer-impl/passthrough.cpp
++++ /dev/null
+@@ -1,13 +0,0 @@
+-// GOLDEN_R: in-process HWC passthrough for the U8500 (framebuffer is only usable in the
+-// process that opened it, so the composer must run inside SurfaceFlinger).
+-#define LOG_TAG "HwcPassthrough"
+-
+-#include <android/hardware/graphics/composer/2.1/IComposer.h>
+-#include <composer-passthrough/2.1/HwcLoader.h>
+-
+-using android::hardware::graphics::composer::V2_1::IComposer;
+-using android::hardware::graphics::composer::V2_1::passthrough::HwcLoader;
+-
+-extern "C" IComposer* HIDL_FETCH_IComposer(const char* /* name */) {
+-    return HwcLoader::load();
+-}
+diff --git a/configs/etc/golden_tune.sh b/configs/etc/golden_tune.sh
+index ad9e9b5..1b1e0dd 100644
+--- a/configs/etc/golden_tune.sh
++++ b/configs/etc/golden_tune.sh
+@@ -4,9 +4,18 @@
+ STAMP=/data/system/golden_tune.stamp
+ BUILD=$(getprop ro.build.date.utc)
+ if [ ! -f $STAMP ]; then
+-    settings put global window_animation_scale 0.5
+-    settings put global transition_animation_scale 0.5
+-    settings put global animator_duration_scale 0.5
++    settings put global window_animation_scale 0.25
++    settings put global transition_animation_scale 0.25
++    settings put global animator_duration_scale 0.25
++    for pkg in \
++      com.android.email com.android.exchange org.lineageos.etar \
++      org.lineageos.audiofx org.lineageos.updater com.android.traceur \
++      com.android.managedprovisioning com.android.printspooler com.android.bips \
++      com.android.dreams.basic com.android.dreams.phototable \
++      com.android.wallpaper.livepicker com.android.cellbroadcastreceiver \
++      com.android.calllogbackup; do
++        pm disable-user --user 0 "$pkg" 2>/dev/null || true
++    done
+ fi
+ echo $BUILD > $STAMP
+ log -t golden_tune "settings applied"
+diff --git a/golden.mk b/golden.mk
+index 93919c5..a4eee5e 100644
+--- a/golden.mk
++++ b/golden.mk
+@@ -20,75 +20,15 @@ DEVICE_PACKAGE_OVERLAYS += $(LOCAL_PATH)/overlay
+ 
+ # Inherit from those products. Most specific first.
+ $(call inherit-product, build/target/product/full_base_telephony.mk)
+-$(call inherit-product, build/target/product/languages_full.mk)
++# Lightweight locales: English + Polish only (saves ~100MB+ on /system)
++PRODUCT_LOCALES := pl_PL en_US hdpi
+ 
+ # Use the Dalvik VM specific for devices with 1024 MB of RAM
+ $(call inherit-product, frameworks/native/build/phone-xhdpi-1024-dalvik-heap.mk)
+ 
+-# Inherit the proprietary vendors blobs for all codinas.
++# Inherit the proprietary vendor blobs for golden.
+ $(call inherit-product-if-exists, vendor/samsung/golden/golden-vendor.mk)
+ 
+-# Janice stuff
+-$(call inherit-product-if-exists, vendor/samsung/janice/janice-vendor.mk)
+-PRODUCT_COPY_FILES += \
+-    $(LOCAL_PATH)/prebuilt/updater-script-janice:updater-script-janice \
+-    $(LOCAL_PATH)/prebuilt/janice.img:janice.img \
+-    $(LOCAL_PATH)/prebuilt/modules/ac97_bus.ko:janice/lib/modules/ac97_bus.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/auth_rpcgss.ko:janice/lib/modules/auth_rpcgss.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/blowfish.ko:janice/lib/modules/blowfish.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/bthid.ko:janice/lib/modules/bthid.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/btrfs.ko:janice/lib/modules/btrfs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/cdc-acm.ko:janice/lib/modules/cdc-acm.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/cifs.ko:janice/lib/modules/cifs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/configs.ko:janice/lib/modules/configs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/crc7.ko:janice/lib/modules/crc7.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/crc-itu-t.ko:janice/lib/modules/crc-itu-t.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/db8500-modem-trace.ko:janice/lib/modules/db8500-modem-trace.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/dhd.ko:janice/lib/modules/dhd.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/ext3.ko:janice/lib/modules/ext3.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/frandom.ko:janice/lib/modules/frandom.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/hwreg.ko:janice/lib/modules/hwreg.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/isofs.ko:janice/lib/modules/isofs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/j4fs.ko:janice/lib/modules/j4fs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/jbd.ko:janice/lib/modules/jbd.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/lib80211.ko:janice/lib/modules/lib80211.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/lockd.ko:janice/lib/modules/lockd.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/logfs.ko:janice/lib/modules/logfs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/logger.ko:janice/lib/modules/logger.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/lz4hc_compress.ko:janice/lib/modules/lz4hc_compress.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/lz4hc.ko:janice/lib/modules/lz4hc.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/lz4.ko:janice/lib/modules/lz4.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/lzo.ko:janice/lib/modules/lzo.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/mac80211.ko:janice/lib/modules/mac80211.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/mii.ko:janice/lib/modules/mii.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/msdos.ko:janice/lib/modules/msdos.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/nfs_acl.ko:janice/lib/modules/nfs_acl.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/nfs.ko:janice/lib/modules/nfs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/nfs_layout_nfsv41_files.ko:janice/lib/modules/nfs_layout_nfsv41_files.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/nilfs2.ko:janice/lib/modules/nilfs2.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/nomadik-rng.ko:janice/lib/modules/nomadik-rng.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/ntfs.ko:janice/lib/modules/ntfs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/param.ko:janice/lib/modules/param.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/pn544.ko:janice/lib/modules/pn544.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/pn547.ko:janice/lib/modules/pn547.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/reiserfs.ko:janice/lib/modules/reiserfs.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/rng-core.ko:janice/lib/modules/rng-core.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/serpent.ko:janice/lib/modules/serpent.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/snd-aaci.ko:janice/lib/modules/snd-aaci.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/snd-ac97-codec.ko:janice/lib/modules/snd-ac97-codec.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/sunrpc.ko:janice/lib/modules/sunrpc.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/udf.ko:janice/lib/modules/udf.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/usbhid.ko:janice/lib/modules/usbhid.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/usbkbd.ko:janice/lib/modules/usbkbd.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/usbmon.ko:janice/lib/modules/usbmon.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/usbmouse.ko:janice/lib/modules/usbmouse.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/usb-storage.ko:janice/lib/modules/usb-storage.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/ux500_cryp.ko:janice/lib/modules/ux500_cryp.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/ux500_hash.ko:janice/lib/modules/ux500_hash.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/vpnclient.ko:janice/lib/modules/vpnclient.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/xz_dec.ko:janice/lib/modules/xz_dec.ko \
+-    $(LOCAL_PATH)/prebuilt/modules/zlib.ko:janice/lib/modules/zlib.ko
+-
+ #Releasetools
+ #PRODUCT_COPY_FILES += \
+ #	$(LOCAL_PATH)/blobinstaller.sh:blobinstaller.sh \
+@@ -432,33 +372,31 @@ PRODUCT_COPY_FILES +=
+ PRODUCT_PROPERTY_OVERRIDES += \
+     ro.hardware.egl=mali
+ 
+-# GOLDEN_R: Android 11 audio HAL service (wraps our legacy audio.primary HAL)
++# GOLDEN_Q: Android 10 audio HAL service (wraps our legacy audio.primary HAL)
+ PRODUCT_PACKAGES += \
+-    android.hardware.audio.service \
+-    android.hardware.audio@6.0-impl \
+-    android.hardware.audio.effect@6.0-impl
++    android.hardware.audio@2.0-service
+ 
+-# GOLDEN_R: SurfaceFlinger config service
++# GOLDEN_Q: SurfaceFlinger config service
+ PRODUCT_PACKAGES += \
+     android.hardware.configstore@1.1-service
+ 
+-# GOLDEN_R_HWC: Android 11 display composer service (+ gralloc HIDL wrappers)
++# GOLDEN_Q_HWC: Android 10 display composer service (+ gralloc HIDL wrappers)
+ PRODUCT_PACKAGES += \
+     android.hardware.graphics.composer@2.1-impl \
+     android.hardware.graphics.allocator@2.0-impl \
+     android.hardware.graphics.mapper@2.0-impl
+ 
+-# GOLDEN_R_HWC_IMPL: composer library loaded inside SurfaceFlinger
+-PRODUCT_PACKAGES += android.hardware.graphics.composer@2.1-impl-golden
++# GOLDEN_Q_HWC_IMPL: android.hardware.graphics.composer@2.1-impl is already built-in on Android 10
+ 
+-# GOLDEN_R_HEALTH: battery/charger info service required by Android 11
++# GOLDEN_Q_HEALTH: battery/charger info service for Android 10
+ PRODUCT_PACKAGES += \
+-    android.hardware.health@2.1-impl \
+-    android.hardware.health@2.1-service
++    android.hardware.health@2.0-impl \
++    android.hardware.health@2.0-service
+ 
+-# GOLDEN_R_NOJIT: ART JIT needs memfd_create (Linux 3.17+)
++# GOLDEN_Q_NOJIT: Android 10 ART dual-view JIT requires memfd_create (Linux 3.17+)
+ PRODUCT_PROPERTY_OVERRIDES += \
+-    dalvik.vm.usejit=true
++    dalvik.vm.usejit=false \
++    dalvik.vm.usejitprofiles=false
+ 
+ # GOLDEN_R_C2BLOB: no ION on this kernel - Codec2 uses gralloc blob buffers
+ PRODUCT_PROPERTY_OVERRIDES += \
+@@ -477,18 +415,28 @@ PRODUCT_COPY_FILES += \
+ PRODUCT_PROPERTY_OVERRIDES += \
+     debug.stagefright.ccodec=0
+ 
+-# GOLDEN_R_SPEED: no JIT on this kernel -> compile apps fully (speed) instead of interpreting
++# GOLDEN_Q_LIGHTWEIGHT: no JIT on 3.0 kernel -> AOT speed for installed apps + low-RAM tuning
+ PRODUCT_PROPERTY_OVERRIDES += \
+     pm.dexopt.install=speed \
+-    pm.dexopt.install-fast=speed \
++    pm.dexopt.install-fast=quicken \
+     pm.dexopt.install-bulk=speed \
+     pm.dexopt.bg-dexopt=speed \
+     pm.dexopt.shared=speed \
+-    dalvik.vm.dex2oat-threads=2
+-
+-# GOLDEN_R_LOWRAM: Android 11 on ~820 MB RAM -> Android Go style low-RAM mode
+-PRODUCT_PROPERTY_OVERRIDES += \
+-    ro.config.low_ram=true
++    dalvik.vm.dex2oat-threads=2 \
++    ro.config.low_ram=true \
++    persist.golden.fb_sync=0 \
++    persist.golden.fb_wait=8 \
++    ro.lmk.use_psi=false \
++    ro.lmk.low=1001 \
++    ro.lmk.medium=800 \
++    ro.lmk.critical=0 \
++    ro.lmk.critical_upgrade=true \
++    ro.lmk.upgrade_pressure=40 \
++    ro.lmk.downgrade_pressure=60 \
++    ro.lmk.kill_heaviest_task=true \
++    ro.sys.fw.bg_apps_limit=4 \
++    persist.sys.ui.hw=true \
++    windowsmgr.max_events_per_sec=90
+ 
+ # GOLDEN_R_SPEEDAPPS: no JIT on this kernel -> most-used apps compiled fully at build time
+ PRODUCT_DEXPREOPT_SPEED_APPS += \
+@@ -533,6 +481,6 @@ PRODUCT_PROPERTY_OVERRIDES += \
+ PRODUCT_PACKAGES += \
+     android.hardware.light@2.0-impl
+ 
+-# GOLDEN_R_JIT: JIT works on the 3.0 kernel (ART falls back to ashmem / plain memory without memfd)
++# GOLDEN_Q_NOJIT2: keep JIT disabled on Android 10 + 3.0 kernel
+ PRODUCT_PROPERTY_OVERRIDES += \
+-    dalvik.vm.usejit=true
++    dalvik.vm.usejit=false
+diff --git a/lineage_golden.mk b/lineage_golden.mk
+index 427a11a..e688e88 100644
+--- a/lineage_golden.mk
++++ b/lineage_golden.mk
+@@ -15,8 +15,9 @@
+ # limitations under the License.
+ #
+ 
+-# Inherit CM common Phone stuff.
+-$(call inherit-product-if-exists, vendor/lineage/config/common_full_phone.mk)
++# Inherit lightweight mini Lineage stuff + Android Go defaults
++$(call inherit-product-if-exists, vendor/lineage/config/common_mini_phone.mk)
++$(call inherit-product, build/target/product/go_defaults.mk)
+ 
+ # Inherit device configuration
+ $(call inherit-product, device/samsung/golden/golden.mk)
+diff --git a/manifest.xml b/manifest.xml
+index 0f62073..c704c02 100644
+--- a/manifest.xml
++++ b/manifest.xml
+@@ -2,7 +2,7 @@
+     <hal format="hidl">
+         <name>android.hardware.audio</name>
+         <transport>hwbinder</transport>
+-        <version>6.0</version>
++        <version>2.0</version>
+         <interface>
+             <name>IDevicesFactory</name>
+             <instance>default</instance>
+@@ -11,7 +11,7 @@
+     <hal format="hidl">
+         <name>android.hardware.audio.effect</name>
+         <transport>hwbinder</transport>
+-        <version>6.0</version>
++        <version>2.0</version>
+         <interface>
+             <name>IEffectsFactory</name>
+             <instance>default</instance>
+@@ -186,6 +186,33 @@
+             <instance>default</instance>
+         </interface>
+     </hal>
++    <hal format="hidl">
++        <name>android.hardware.wifi</name>
++        <transport>hwbinder</transport>
++        <version>1.3</version>
++        <interface>
++            <name>IWifi</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl">
++        <name>android.hardware.wifi.supplicant</name>
++        <transport>hwbinder</transport>
++        <version>1.2</version>
++        <interface>
++            <name>ISupplicant</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
++    <hal format="hidl">
++        <name>android.hardware.wifi.hostapd</name>
++        <transport>hwbinder</transport>
++        <version>1.1</version>
++        <interface>
++            <name>IHostapd</name>
++            <instance>default</instance>
++        </interface>
++    </hal>
+     <hal format="hidl">
+         <name>android.hardware.wifi.offload</name>
+         <transport>hwbinder</transport>
+diff --git a/rootdir/init.samsunggolden.rc b/rootdir/init.samsunggolden.rc
+index 1b06fe1..0363c36 100644
+--- a/rootdir/init.samsunggolden.rc
++++ b/rootdir/init.samsunggolden.rc
+@@ -595,6 +595,7 @@ service wpa_supplicant /vendor/bin/hw/wpa_supplicant \
+     -g@android:wpa_wlan0
+     interface android.hardware.wifi.supplicant@1.0::ISupplicant default
+     interface android.hardware.wifi.supplicant@1.1::ISupplicant default
++    interface android.hardware.wifi.supplicant@1.2::ISupplicant default
+     socket wpa_wlan0 dgram 660 wifi wifi
+     class main
+     disabled

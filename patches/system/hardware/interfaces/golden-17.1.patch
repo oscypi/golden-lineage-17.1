@@ -1,0 +1,33 @@
+diff --git a/suspend/1.0/default/SystemSuspend.cpp b/suspend/1.0/default/SystemSuspend.cpp
+index 8eb91e5..3429b5d 100644
+--- a/suspend/1.0/default/SystemSuspend.cpp
++++ b/suspend/1.0/default/SystemSuspend.cpp
+@@ -195,9 +195,9 @@ Return<void> SystemSuspend::debug(const hidl_handle& handle,
+ 
+ void SystemSuspend::incSuspendCounter(const string& name) {
+     auto l = std::lock_guard(mCounterLock);
+-    if (mUseSuspendCounter) {
+-        mSuspendCounter++;
+-    } else {
++    // GOLDEN_EARLYSUSPEND: always track mSuspendCounter so autosuspendThread never writes "mem" while wakelocks are held
++    mSuspendCounter++;
++    if (!mUseSuspendCounter) {
+         if (!WriteStringToFd(name, mWakeLockFd)) {
+             PLOG(ERROR) << "error writing " << name << " to " << kSysPowerWakeLock;
+         }
+@@ -206,11 +206,10 @@ void SystemSuspend::incSuspendCounter(const string& name) {
+ 
+ void SystemSuspend::decSuspendCounter(const string& name) {
+     auto l = std::lock_guard(mCounterLock);
+-    if (mUseSuspendCounter) {
+-        if (--mSuspendCounter == 0) {
+-            mCounterCondVar.notify_one();
+-        }
+-    } else {
++    if (mSuspendCounter > 0 && --mSuspendCounter == 0) {
++        mCounterCondVar.notify_one();
++    }
++    if (!mUseSuspendCounter) {
+         if (!WriteStringToFd(name, mWakeUnlockFd)) {
+             PLOG(ERROR) << "error writing " << name << " to " << kSysPowerWakeUnlock;
+         }

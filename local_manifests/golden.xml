@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<manifest>
+  <remote name="golden-gh" fetch="https://github.com/" />
+  <project name="dpdlol11-design/android_device_samsung_golden" path="device/samsung/golden" remote="golden-gh" revision="lineage-18.1-golden" />
+  <project name="dpdlol11-design/android_kernel_samsung_golden" path="kernel/samsung/golden" remote="golden-gh" revision="r-golden" />
+  <project name="oguzbakir/android_vendor_samsung_golden" path="vendor/samsung/golden" remote="golden-gh" revision="lineage-15.1" />
+  <project name="oguzbakir/android_hardware_u8500" path="hardware/u8500" remote="golden-gh" revision="lineage-15.1" />
+</manifest>

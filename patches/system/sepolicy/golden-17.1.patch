@@ -1,0 +1,26 @@
+diff --git a/prebuilts/api/29.0/private/file_contexts b/prebuilts/api/29.0/private/file_contexts
+index 3cd333a..ce988e5 100644
+--- a/prebuilts/api/29.0/private/file_contexts
++++ b/prebuilts/api/29.0/private/file_contexts
+@@ -596,6 +596,8 @@
+ # efs files
+ #
+ /efs(/.*)?		u:object_r:efs_file:s0
++# GOLDEN_R: U8500 modem filesystem
++/modemfs(/.*)?		u:object_r:efs_file:s0
+ 
+ #############################
+ # Cache files
+diff --git a/private/file_contexts b/private/file_contexts
+index 3cd333a..ce988e5 100644
+--- a/private/file_contexts
++++ b/private/file_contexts
+@@ -596,6 +596,8 @@
+ # efs files
+ #
+ /efs(/.*)?		u:object_r:efs_file:s0
++# GOLDEN_R: U8500 modem filesystem
++/modemfs(/.*)?		u:object_r:efs_file:s0
+ 
+ #############################
+ # Cache files

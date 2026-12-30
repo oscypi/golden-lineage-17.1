@@ -1,0 +1,13 @@
+diff --git a/src/crypto/fipsmodule/rand/urandom.c b/src/crypto/fipsmodule/rand/urandom.c
+index 56e4fbd..d5fb50d 100644
+--- a/src/crypto/fipsmodule/rand/urandom.c
++++ b/src/crypto/fipsmodule/rand/urandom.c
+@@ -208,7 +208,7 @@ static void init_once(void) {
+     }
+   }
+ 
+-#if defined(BORINGSSL_FIPS)
++#if 0  // GOLDEN_NOWAIT: 3.0 kernel under-reports entropy
+   // In FIPS mode we ensure that the kernel has sufficient entropy before
+   // continuing. This is automatically handled by getrandom, which requires
+   // that the entropy pool has been initialised, but for urandom we have to

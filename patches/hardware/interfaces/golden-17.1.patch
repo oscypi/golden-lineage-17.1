@@ -1,0 +1,76 @@
+diff --git a/audio/common/all-versions/default/service/android.hardware.audio@2.0-service.rc b/audio/common/all-versions/default/service/android.hardware.audio@2.0-service.rc
+index 6e91bcc..dab145a 100644
+--- a/audio/common/all-versions/default/service/android.hardware.audio@2.0-service.rc
++++ b/audio/common/all-versions/default/service/android.hardware.audio@2.0-service.rc
+@@ -2,7 +2,7 @@ service vendor.audio-hal-2-0 /vendor/bin/hw/android.hardware.audio@2.0-service
+     class hal
+     user audioserver
+     # media gid needed for /dev/fm (radio) and for /data/misc/media (tee)
+-    group audio camera drmrpc inet media mediadrm net_bt net_bt_admin net_bw_acct wakelock
++    group audio camera drmrpc inet media mediadrm net_bt net_bt_admin net_bw_acct wakelock system
+     capabilities BLOCK_SUSPEND
+     ioprio rt 4
+     writepid /dev/cpuset/foreground/tasks /dev/stune/foreground/tasks
+diff --git a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc
+index 913561b..5742677 100644
+--- a/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc
++++ b/camera/provider/2.4/default/android.hardware.camera.provider@2.4-service.rc
+@@ -2,7 +2,7 @@ service vendor.camera-provider-2-4 /vendor/bin/hw/android.hardware.camera.provid
+     interface android.hardware.camera.provider@2.4::ICameraProvider legacy/0
+     class hal
+     user cameraserver
+-    group audio camera input drmrpc
++    group audio camera input drmrpc system media graphics
+     ioprio rt 4
+     capabilities SYS_NICE
+     writepid /dev/cpuset/camera-daemon/tasks /dev/stune/top-app/tasks
+diff --git a/power/1.0/default/Power.cpp b/power/1.0/default/Power.cpp
+index 51f87f5..21f655f 100644
+--- a/power/1.0/default/Power.cpp
++++ b/power/1.0/default/Power.cpp
+@@ -35,7 +35,7 @@ Power::Power(power_module_t *module) : mModule(module) {
+ }
+ 
+ Power::~Power() {
+-    delete(mModule);
++    /* GOLDEN_POWER: mModule is the HAL module struct, not heap memory */
+ }
+ 
+ // Methods from ::android::hardware::power::V1_0::IPower follow.
+diff --git a/sensors/1.0/default/Sensors.cpp b/sensors/1.0/default/Sensors.cpp
+index 1100dd6..969599b 100644
+--- a/sensors/1.0/default/Sensors.cpp
++++ b/sensors/1.0/default/Sensors.cpp
+@@ -14,6 +14,7 @@
+  * limitations under the License.
+  */
+ 
++#include <errno.h>
+ #include "Sensors.h"
+ #include "convert.h"
+ #include "multihal.h"
+@@ -188,9 +189,11 @@ Return<void> Sensors::poll(int32_t maxCount, poll_cb _hidl_cb) {
+         } else {
+             int bufferSize = maxCount <= kPollMaxBufferSize ? maxCount : kPollMaxBufferSize;
+             data.reset(new sensors_event_t[bufferSize]);
+-            err = mSensorDevice->poll(
++            do {  // GOLDEN_EINTR: old sensor driver - retry interrupted waits
++                err = mSensorDevice->poll(
+                     reinterpret_cast<sensors_poll_device_t *>(mSensorDevice),
+                     data.get(), bufferSize);
++            } while (err == -EINTR);
+         }
+     }
+ 
+diff --git a/sensors/1.0/default/android.hardware.sensors@1.0-service.rc b/sensors/1.0/default/android.hardware.sensors@1.0-service.rc
+index db340af..2d44766a 100644
+--- a/sensors/1.0/default/android.hardware.sensors@1.0-service.rc
++++ b/sensors/1.0/default/android.hardware.sensors@1.0-service.rc
+@@ -1,6 +1,6 @@
+ service vendor.sensors-hal-1-0 /vendor/bin/hw/android.hardware.sensors@1.0-service
+     class hal
+     user system
+-    group system wakelock uhid
++    group system wakelock uhid input radio
+     capabilities BLOCK_SUSPEND
+     rlimit rtprio 10 10

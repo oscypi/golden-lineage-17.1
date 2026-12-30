@@ -1,0 +1,16 @@
+diff --git a/service/java/com/android/server/wifi/ClientModeImpl.java b/service/java/com/android/server/wifi/ClientModeImpl.java
+index d91b7f8..2657f53 100644
+--- a/service/java/com/android/server/wifi/ClientModeImpl.java
++++ b/service/java/com/android/server/wifi/ClientModeImpl.java
+@@ -3428,8 +3428,9 @@ public class ClientModeImpl extends StateMachine {
+      */
+     private void setCurrentMacToFactoryMac(WifiConfiguration config) {
+         MacAddress factoryMac = mWifiNative.getFactoryMacAddress(mInterfaceName);
+-        if (factoryMac == null) {
+-            Log.e(TAG, "Fail to set factory MAC address. Factory MAC is null.");
++        if (factoryMac == null || factoryMac.equals(MacAddress.ALL_ZEROS_ADDRESS)
++                || "02:00:00:00:00:00".equals(factoryMac.toString())) {
++            Log.w(TAG, "GOLDEN: Ignoring invalid factory MAC address: " + factoryMac);
+             return;
+         }
+         String currentMacStr = mWifiNative.getMacAddress(mInterfaceName);
